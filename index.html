@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Name Palace</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#1f4e46">
+<style>
+:root{--bg:#eef3ef;--card:#fff;--ink:#14241f;--a:#1f4e46;--on:#fff;--line:#c5d3cc;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10201c;--card:#18302a;--ink:#e6efe9;--a:#8fd0bd;--on:#10201c;--line:#34514a;color-scheme:dark}}
+body{margin:0 auto;max-width:34rem;padding:1rem;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1{font:700 1.6rem Georgia,serif;margin:0 0 .8rem}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.6rem;box-sizing:border-box}
+input,select,textarea{width:100%;margin-bottom:.6rem}textarea{min-height:7rem}
+button.p{background:var(--a);color:var(--on);border-color:var(--a)}
+nav,.row{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0}
+.card{background:var(--card);border-left:6px solid var(--a);padding:1rem;margin:.6rem 0}
+.big{font:700 2rem Georgia,serif}
+li button{width:100%;text-align:left;margin-bottom:.3rem}ul{list-style:none;padding:0}
+</style></head><body>
+<h1>Name Palace</h1>
+<nav><button id="tb">Browse</button><button id="tr">Revise</button><button id="ex">Back up</button><button id="im">Restore</button></nav>
+<input type="file" id="file" accept=".json" hidden>
+<p id="msg" role="status"></p><main id="view"></main>
+<script src="data.js"></script>
+<script>
+const $=id=>document.getElementById(id),view=$('view');
+let db,notes=new Map,group=1,last;
+const el=(t,text,props)=>Object.assign(document.createElement(t),{textContent:text||''},props);
+const say=t=>$('msg').textContent=t;
+const byNum=new Map(DATA.map(d=>[d[0],d]));
+function save(rec){return new Promise((ok,no)=>{const t=db.transaction('notes','readwrite');t.objectStore('notes').put(rec);t.oncomplete=()=>{notes.set(rec.n,rec);ok()};t.onerror=t.onabort=()=>{say('Not saved. Free some storage and try again.');no()}})}
+const rec=n=>({n,info:'',missed:0,seen:0,...notes.get(n)});
+function card(d){const c=el('div','',{className:'card'});c.append(el('div',d[1],{className:'big'}),el('div','Number '+d[0]),el('div',d[2]),el('div','Group '+d[3]+': '+d[4]));return c}
+function edit(d){view.replaceChildren(card(d));const t=el('textarea','',{value:rec(d[0]).info,placeholder:'What do you want to remember with this name?'});
+const s=el('button','Save',{className:'p'}),b=el('button','Back to group');
+s.onclick=()=>save({...rec(d[0]),info:t.value.trim()}).then(()=>say('Saved '+d[1]));
+b.onclick=()=>{group=d[3];browse()};const r=el('div','',{className:'row'});r.append(s,b);view.append(t,r)}
+function options(sel,first){if(first)sel.append(new Option(first,0));for(let i=0;i<DATA.length;i+=25)sel.append(new Option(DATA[i][3]+'. '+DATA[i][4],DATA[i][3]))}
+function browse(){say('');const q=el('input','',{placeholder:'Find a number, name or note'}),s=el('select'),u=el('ul');options(s);s.value=group;
+function list(){const k=q.value.trim().toLowerCase();const rows=k?DATA.filter(d=>(d[0]+' '+d[1]+' '+rec(d[0]).info).toLowerCase().includes(k)).slice(0,50):DATA.filter(d=>d[3]==group);
+u.replaceChildren(...rows.map(d=>{const li=el('li'),b=el('button',d[0]+'  '+d[1]+(rec(d[0]).info?'  ✓':''));b.onclick=()=>edit(d);li.append(b);return li}));if(!rows.length)u.append(el('li','No match. Try another number or word.'))}
+q.oninput=list;s.onchange=()=>{group=+s.value;q.value='';list()};view.replaceChildren(q,s,u);list()}
+function revise(){say('');const s=el('select');options(s,'All groups with notes');const go=el('button','Start',{className:'p'}),out=el('div');
+function next(){let pool=DATA.filter(d=>rec(d[0]).info&&(s.value==0||d[3]==s.value));
+if(!pool.length){out.replaceChildren(el('p','No notes here yet. Open Browse, pick a name and add one.'));return}
+if(pool.length>1)pool=pool.filter(d=>d[0]!==last);
+const w=pool.map(d=>1+Math.min(rec(d[0]).missed,5)*2);let x=Math.random()*w.reduce((a,b)=>a+b),i=0;while((x-=w[i])>0)i++;
+const d=pool[i];last=d[0];const q=el('div','',{className:'card'});q.append(el('div',Math.random()<.5?d[0]:d[1],{className:'big'}),el('div','Recall the scene and your note.'));
+const show=el('button','Show answer',{className:'p'});out.replaceChildren(q,show);
+show.onclick=()=>{const n=el('p',rec(d[0]).info);n.style.whiteSpace='pre-wrap';const r=el('div','',{className:'row'});
+for(const [label,ok] of [['I knew it',1],['I missed it',0]]){const b=el('button',label);b.onclick=()=>{const o=rec(d[0]);save({...o,seen:o.seen+1,missed:ok?Math.max(0,o.missed-1):o.missed+1}).then(next)};r.append(b)}
+out.replaceChildren(card(d),n,r)}}
+go.onclick=next;s.onchange=()=>out.replaceChildren();view.replaceChildren(s,go,out)}
+$('tb').onclick=browse;$('tr').onclick=revise;
+$('ex').onclick=()=>{const a=el('a','',{href:URL.createObjectURL(new Blob([JSON.stringify([...notes.values()])],{type:'application/json'})),download:'name-palace-backup.json'});a.click();say('Backup of '+notes.size+' entries downloaded.')};
+$('im').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{const a=JSON.parse(await e.target.files[0].text()).filter(r=>byNum.has(r.n)&&typeof r.info==='string');if(!confirm('Restore '+a.length+' entries? Matching numbers will be replaced.'))return;for(const r of a)await save({n:r.n,info:r.info,missed:+r.missed||0,seen:+r.seen||0});browse();say('Restored '+a.length+' entries.')}catch{say('That file could not be read. Choose a backup made by this app.')}e.target.value=''};
+const open=indexedDB.open('namepalace',1);
+open.onupgradeneeded=()=>open.result.createObjectStore('notes',{keyPath:'n'});
+open.onerror=()=>say('Storage is blocked. Turn off private browsing and reload.');
+open.onsuccess=()=>{db=open.result;const g=db.transaction('notes').objectStore('notes').getAll();g.onsuccess=()=>{g.result.forEach(r=>notes.set(r.n,r));browse()}};
+navigator.storage?.persist?.();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
